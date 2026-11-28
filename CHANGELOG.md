@@ -1,8 +1,23 @@
 # Changelog
 
-## 1.18.1 — the disk image opens laid out
+## 1.21.1 — the disk image opens laid out
 
 - Mac: the disk image's window opens as large icons, with NuVa on the left, the Applications shortcut on the right and the read-me below, instead of however the Finder last showed a window.
+
+## 1.21 — no crash between tracks
+
+- Mac: NuVa could quit suddenly while the spectrum meter was on the display, at the moment one track gave way to the next. For an instant the player has no time to give, and the meter took that for a number. It now waits for the next real moment instead, on the display and on the ambient faces' meters.
+
+## 1.20 — the newest first, everywhere
+
+- Android TV: the clock key beside the menu key puts the folders with the newest music first, so last night's downloads are at the top. Its LED is on while it's in use; press it again for names. The TV remembers the choice.
+- Windows: the same, with the clock key beside Play Folder, View › Recent Folders First or Ctrl+Shift+N.
+- Both go by the folders' own dates, never tags, as the Mac does: on Jellyfin, when the server found the music; on a Windows disk, when music last landed in a folder. Tracks inside an album keep their order.
+
+## 1.19 — the newest first
+
+- Mac: the folders can put the newest music first, so last night's downloads are at the top: the clock key beside Play Folder, View › Recent Folders First or ⌥⌘N. Its LED is on while it's in use; press it again for names, as before. NuVa remembers the choice.
+- It goes by the folders' own dates, never tags: on a disk, when music last landed in a folder (an album in the artist's folder counts for the artist); on Jellyfin, when the server found it. Tracks inside an album keep their order.
 
 ## 1.18 — the basics, done well
 

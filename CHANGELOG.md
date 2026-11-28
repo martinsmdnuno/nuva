@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.21.1 — the disk image opens laid out
+
+- Mac: the disk image's window opens as large icons, with NuVa on the left, the Applications shortcut on the right and the read-me below, instead of however the Finder last showed a window.
+
 ## 1.21 — no crash between tracks
 
 - Mac: NuVa could quit suddenly while the spectrum meter was on the display, at the moment one track gave way to the next. For an instant the player has no time to give, and the meter took that for a number. It now waits for the next real moment instead, on the display and on the ambient faces' meters.

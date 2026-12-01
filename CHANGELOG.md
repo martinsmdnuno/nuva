@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.21.2 — high-resolution tracks play clean on the TV
+
+- Android TV: a 24-bit track at 88.2, 96, 176.4 or 192 kHz could stutter and sound broken while the meters were on screen. The meters' work grew with the track's sample rate, until a TV box had none left to keep the sound going. They now measure every track at 48 kHz or under (they stop at 20 kHz anyway), so a 24/192 album costs the box no more than a CD. What is played doesn't change: the original file, 24 bits whole.
+
 ## 1.21.1 — the disk image opens laid out
 
 - Mac: the disk image's window opens as large icons, with NuVa on the left, the Applications shortcut on the right and the read-me below, instead of however the Finder last showed a window.

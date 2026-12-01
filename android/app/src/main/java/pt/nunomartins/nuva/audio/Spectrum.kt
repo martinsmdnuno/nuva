@@ -89,6 +89,11 @@ class SpectrumShared {
  * bands and the 28 fine bands, with the left and right levels of the same moment. Two transforms: a
  * short one (about 43 ms) for the mids and treble, and one four times longer for the bass, where a
  * short window can't tell 25 Hz from 40 Hz. Both are centred on the moment the measurement carries.
+ *
+ * The meters stop at 20 kHz, so a 96 or 192 kHz track is measured at 48 kHz (88.2 and 176.4 at 44.1):
+ * the mean of every 2 or 4 samples. The work is then the same for every track; at the full rate it
+ * grew with the rate until a TV box could not keep the output fed. The mean's droop towards 20 kHz
+ * (2.5 dB at most) is added back per band.
  */
 class SpectrumAnalyzer(private val sampleRate: Int) {
     companion object {
@@ -96,9 +101,11 @@ class SpectrumAnalyzer(private val sampleRate: Int) {
         const val CROSSOVER = 400.0
     }
 
-    private val shortSize = if (sampleRate <= 48_000) 2048 else if (sampleRate <= 96_000) 4096 else 8192
-    private val short = Transform(shortSize, sampleRate)
-    private val long = Transform(shortSize * 4, sampleRate)
+    /** How many samples become one for the transforms: 1 up to 48 kHz, 2 up to 96, 4 up to 192. */
+    private val factor = max(1, (sampleRate + 47_999) / 48_000)
+    private val rate = sampleRate.toDouble() / factor
+    private val short = Transform(2048, rate)
+    private val long = Transform(8192, rate)
     private val hop = max(1, (sampleRate / RATE).toInt())
     private val bandBins = Equalizer.frequencies.map { f ->
         val t = if (f < CROSSOVER) long else short
@@ -109,6 +116,10 @@ class SpectrumAnalyzer(private val sampleRate: Int) {
         val t = if (f < CROSSOVER) long else short
         (f < CROSSOVER) to t.bins(f / ratio, f * ratio)
     }
+    private val bandDroop = FloatArray(SpectrumShared.BANDS) { droop(Equalizer.frequencies[it]) }
+    private val fineDroop = FloatArray(SpectrumShared.FINE_BANDS) { droop(SpectrumShared.fineCentres[it]) }
+    private var mean = 0f
+    private var meaned = 0
     private val history = FloatArray(long.size)
     private var head = 0
     private var pending = 0
@@ -120,7 +131,7 @@ class SpectrumAnalyzer(private val sampleRate: Int) {
     private var highR = 0f
     private var counted = 0
     /** The last hops' left and right levels, so a measurement carries those of its own moment. */
-    private val recent = Array(((long.size / 2.0) / hop).toInt() + 1) { FloatArray(4) { -120f } }
+    private val recent = Array(((long.size / 2.0) * factor / hop).toInt() + 1) { FloatArray(4) { -120f } }
     private var recentHead = 0
     private val stereoOut = FloatArray(4)
 
@@ -139,8 +150,13 @@ class SpectrumAnalyzer(private val sampleRate: Int) {
             highL = max(highL, abs(l))
             highR = max(highR, abs(r))
             counted++
-            history[head] = (l + r) * 0.5f
-            head = (head + 1) % history.size
+            mean += (l + r) * 0.5f
+            if (++meaned == factor) {
+                history[head] = mean / factor
+                head = (head + 1) % history.size
+                mean = 0f
+                meaned = 0
+            }
             f++
             pending++
             if (pending < hop) continue
@@ -154,7 +170,7 @@ class SpectrumAnalyzer(private val sampleRate: Int) {
             sumL = 0.0; sumR = 0.0; highL = 0f; highR = 0f; counted = 0
             measure()
             // Centred half a long window back; `recentHead` is now the oldest hop kept, from then.
-            val time = end - (frames - f).toDouble() / sampleRate - (long.size / 2).toDouble() / sampleRate
+            val time = end - (frames - f).toDouble() / sampleRate - (long.size / 2) / rate
             System.arraycopy(recent[recentHead], 0, stereoOut, 0, 4)
             shared.write(time, levels, fine, stereoOut)
         }
@@ -163,17 +179,24 @@ class SpectrumAnalyzer(private val sampleRate: Int) {
     private fun measure() {
         long.run(history, head)
         short.run(history, (head - long.size / 2 + short.size / 2 + history.size) % history.size)
-        for ((b, band) in bandBins.withIndex()) levels[b] = (if (band.first) long else short).level(band.second)
-        for ((b, band) in fineBins.withIndex()) fine[b] = (if (band.first) long else short).level(band.second)
+        for ((b, band) in bandBins.withIndex()) levels[b] = (if (band.first) long else short).level(band.second) + bandDroop[b]
+        for ((b, band) in fineBins.withIndex()) fine[b] = (if (band.first) long else short).level(band.second) + fineDroop[b]
+    }
+
+    /** What the mean of `factor` samples takes off at `frequency`, in dB, to add back. */
+    private fun droop(frequency: Double): Float {
+        if (factor == 1) return 0f
+        val x = PI * frequency / sampleRate
+        return (-20 * log10(abs(sin(factor * x) / (factor * sin(x))))).toFloat()
     }
 
     private fun decibels(amplitude: Float) = 20 * log10(max(amplitude, 1e-6f))
 }
 
 /** One FFT size, with its Hann window and buffers. */
-internal class Transform(val size: Int, sampleRate: Int) {
+internal class Transform(val size: Int, sampleRate: Double) {
     private val window = FloatArray(size) { i -> (0.5 - 0.5 * cos(2 * PI * i / size)).toFloat() }
-    private val binWidth = sampleRate.toDouble() / size
+    private val binWidth = sampleRate / size
     /** Power of a full-scale sine summed over its bins, with this window: (N/2)² · mean(w²) · 2 / 2. */
     private val fullScale = (0.375 * size * size / 4).toFloat()
     private val real = FloatArray(size)
@@ -182,6 +205,7 @@ internal class Transform(val size: Int, sampleRate: Int) {
     private val bits = (ln(size.toDouble()) / ln(2.0)).toInt()
     private val cosTable = FloatArray(size / 2) { cos(2 * PI * it / size).toFloat() }
     private val sinTable = FloatArray(size / 2) { sin(2 * PI * it / size).toFloat() }
+    private val reversed = IntArray(size) { reverse(it) }
 
     /** The bins covering `low` to `high` Hz, at least one (bin 0 is DC: never used). */
     fun bins(low: Double, high: Double): IntRange {
@@ -193,10 +217,12 @@ internal class Transform(val size: Int, sampleRate: Int) {
     /** Power spectrum of the `size` samples of the ring `history` that end just before `end`. */
     fun run(history: FloatArray, end: Int) {
         val start = (end - size + history.size) % history.size
+        var from = start
         for (i in 0 until size) {
-            val j = reverse(i)
-            real[j] = history[(start + i) % history.size] * window[i]
+            val j = reversed[i]
+            real[j] = history[from] * window[i]
             imag[j] = 0f
+            if (++from == history.size) from = 0
         }
         var len = 2
         while (len <= size) {

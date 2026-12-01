@@ -37,6 +37,16 @@ class AudioTest {
         }
     }
 
+    /** A high-resolution track is measured at 48 kHz or under: the treble still reads true. */
+    @Test fun trebleReadsTrueAtHighRates() {
+        for (rate in listOf(88_200, 96_000, 176_400, 192_000)) {
+            val shared = measure(16_000.0, 1f, rate)
+            val levels = shared.levels(40 * 1024.0 / rate, tolerance = 1.0)!!
+            assertTrue("rate $rate: ${levels[9]}", abs(levels[9]) < 1.5f)
+            assertTrue("rate $rate band 5: ${levels[5]}", levels[5] < -40f)
+        }
+    }
+
     @Test fun stereoLevelsAreRmsAndPeak() {
         val shared = measure(1000.0, 0.1f, 48_000, right = 0f)
         val stereo = shared.stereo(40 * 1024.0 / 48_000, tolerance = 1.0)!!
